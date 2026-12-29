@@ -1,6 +1,5 @@
 import torch
 import torch.nn as nn
-import torch.nn.functional as F 
 import torch.optim as optim
 from torch.utils.data import Dataset, DataLoader 
 import numpy as np
@@ -335,8 +334,6 @@ def train2(model, dataloader, optimizer):
 
 def evaluate1(model, dataloader, device, criterion):
     model.eval()
-    predictions = []
-    actuals = []
     total_mae = 0
     total_mse = 0
     total_rmse = 0
@@ -356,8 +353,6 @@ def evaluate1(model, dataloader, device, criterion):
             total_mae += mae.item()
             total_mse += mse.item()
             total_rmse += rmse.item()
-            predictions.extend(outputs.cpu().numpy())
-            actuals.extend(ratings.cpu().numpy())
     
     return total_mse / len(dataloader), total_rmse / len(dataloader), total_mae / len(dataloader)
 
@@ -609,7 +604,6 @@ def main():
         
         updated += 1 
         if updated > early_stop_epochs and epoch > 0:
-            step3_end_time = time.time()
             print('Early Stopping Triggered! \n')
             break
 
