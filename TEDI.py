@@ -26,6 +26,9 @@ args.add_argument('--hidden', default=320, type=int)
 args.add_argument('--early_stop', default=30, type=int)
 args.add_argument('--epochs', default=10000, type=int)
 args.add_argument('--alpha', default=0.57, type=float)
+args.add_argument('--train_path', default='', type=str, help='path to the training split (JSON)')
+args.add_argument('--val_path', default='', type=str, help='path to the validation split (JSON)')
+args.add_argument('--test_path', default='', type=str, help='path to the test split (JSON)')
 args = args.parse_args() 
 
 
@@ -399,11 +402,7 @@ def load_model(model, path, device):
               
 def main():
 
-    train_path = ''
-    val_path = ''
-    test_path = ''
-    
-    train_data, val_data, test_data = load_data(train_path, val_path, test_path)
+    train_data, val_data, test_data = load_data(args.train_path, args.val_path, args.test_path)
 
     num_users = max([int(user_id) for user_id, _, _ in train_data.data]) + 1
     num_items = max([asin for _,_, asin in train_data.data]) + 1
