@@ -493,7 +493,7 @@ def main():
         if best > val_mse:
             print('best model changed!')
             best = val_mse
-            best_path1 = f'./saved_model/{args.dataset}/3step_step1_PFD_v2_lr{args.lr}_hidden{args.hidden}_{epoch}'
+            best_path1 = f'./saved_model/{args.dataset}/teacher_lr{args.lr}_hidden{args.hidden}_epoch{epoch}.pt'
             best_model1 = copy.deepcopy(model1.state_dict())
             updated = 0
         
@@ -552,7 +552,7 @@ def main():
         if best > val_tr:
             print('best model changed!')
             best = val_tr
-            best_path3 = f'./saved_model/{args.dataset}/3step_step2_PFD_v2_lr{args.lr}_hidden{args.hidden}_{epoch}'
+            best_path3 = f'./saved_model/{args.dataset}/distill_lr{args.lr}_hidden{args.hidden}_epoch{epoch}.pt'
             best_model3 = copy.deepcopy(model3.state_dict())
             updated = 0
         
@@ -612,7 +612,7 @@ def main():
         if best > val_mse:
             print('best model changed!')
             best = val_mse
-            best_path4 = f'./saved_model/{args.dataset}/3step_step3_PFD_v2_lr{args.lr}_hidden{args.hidden}_{epoch}'
+            best_path4 = f'./saved_model/{args.dataset}/student_lr{args.lr}_hidden{args.hidden}_epoch{epoch}.pt'
             best_model4 = copy.deepcopy(model4.state_dict())
             updated = 0
         
