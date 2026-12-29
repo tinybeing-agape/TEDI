@@ -413,6 +413,8 @@ def load_model(model, path, device):
               
 def main():
 
+    os.makedirs(f'./saved_model/{args.dataset}', exist_ok=True)
+
     train_data, val_data, test_data = load_data(args.train_path, args.val_path, args.test_path)
 
     num_users = max([int(user_id) for user_id, _, _ in train_data.data]) + 1
