@@ -153,15 +153,15 @@ class TR_predictor(nn.Module):
         
         f_rep = torch.cat((user_embs,item_embs), dim=1).to(device)
         
-        user_biases = self.user_bias(user_ids).squeeze()
-        item_biases = self.item_bias(item_ids).squeeze()
+        user_biases = self.user_bias(user_ids).squeeze(-1)
+        item_biases = self.item_bias(item_ids).squeeze(-1)
        
         target_review = process_target_review(user_ids, item_ids, self.map_pair, self.encoded_review)
         target_embeds = torch.tensor(target_review, dtype=torch.float32, device=device)
         
         embeds = torch.cat((f_rep,target_embeds), dim=1)
         
-        predict = self.predictor(embeds).squeeze()
+        predict = self.predictor(embeds).squeeze(-1)
         prediction = predict + user_biases + item_biases 
 
         if clip==1:
@@ -287,13 +287,13 @@ class Predictor(nn.Module):
         user_embs = self.UFC(user_rep)
         item_embs = self.IFC(item_rep)
     
-        user_biases = self.user_bias(user_ids).squeeze()
-        item_biases = self.item_bias(item_ids).squeeze()
+        user_biases = self.user_bias(user_ids).squeeze(-1)
+        item_biases = self.item_bias(item_ids).squeeze(-1)
         
         f_rep = torch.cat((user_embs,item_embs), dim=1).to(device)
         f_embeds = self.RG(f_rep)
         
-        predict = self.predictor(f_embeds).squeeze()
+        predict = self.predictor(f_embeds).squeeze(-1)
         prediction = predict + user_biases + item_biases 
         
         if clip==1:
