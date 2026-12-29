@@ -74,16 +74,17 @@ def collate_fn(batch):
     
     return user_ids, items, ratings
 
+def unique_pairs(map_data):
+    """Drop duplicate (user_id, item_id) rows, keeping the first occurrence."""
+    df_map = pd.DataFrame(np.asarray(map_data, dtype=np.int64), columns=["user_id", "item_id"])
+    return df_map.drop_duplicates(subset=["user_id", "item_id"], keep="first").values
+
 def process_target_review(user_ids, item_ids, map_data, target_reviews):
         
         user_ids_b = user_ids.unsqueeze(1)
         item_ids_b = item_ids.unsqueeze(1)
         
         map_data = torch.tensor(map_data, dtype=torch.long, device=device)
-        
-        df_map = pd.DataFrame(map_data.cpu().numpy(), columns=["user_id", "item_id"])
-        df_map_unique = df_map.drop_duplicates(subset=["user_id", "item_id"], keep="first")
-        map_data = torch.tensor(df_map_unique.values, dtype=torch.long, device=device)
 
         user_match = (map_data[:,0] == user_ids_b)
         item_match = (map_data[:,1] == item_ids_b)
@@ -99,7 +100,7 @@ class TR_predictor(nn.Module):
         super(TR_predictor, self).__init__()
         
         self.encoded_review = reviews[0]
-        self.map_pair = maps[0]
+        self.map_pair = unique_pairs(maps[0])
 
         self.user_rep = nn.Embedding(num_users, 1024)
         self.item_rep = nn.Embedding(num_items, 1024)
@@ -182,7 +183,7 @@ class TR_hidden(nn.Module):
         self.item_rep.weight.requires_grad = False
         
         self.h_hidden = hidden_embeds
-        self.map_hidden = map_hidden
+        self.map_hidden = unique_pairs(map_hidden)
         
         self.UFC = nn.Sequential(
             nn.Linear(1024, emb_hidden),
