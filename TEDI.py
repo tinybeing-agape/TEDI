@@ -351,7 +351,6 @@ def evaluate1(model, dataloader, device, criterion):
     model.eval()
     total_mae = 0
     total_mse = 0
-    total_rmse = 0
     
     with torch.no_grad(): 
         for user_ids, item_ids, ratings in dataloader:
@@ -364,12 +363,12 @@ def evaluate1(model, dataloader, device, criterion):
                 
             mae = (ratings - outputs).abs().mean()
             mse = criterion(outputs,ratings)
-            rmse = np.sqrt(mse.item())
             total_mae += mae.item()
             total_mse += mse.item()
-            total_rmse += rmse.item()
     
-    return total_mse / len(dataloader), total_rmse / len(dataloader), total_mae / len(dataloader)
+    # RMSE is the square root of the overall MSE, not the mean of per-batch RMSEs
+    avg_mse = total_mse / len(dataloader)
+    return avg_mse, float(np.sqrt(avg_mse)), total_mae / len(dataloader)
 
 def evaluate2(model, dataloader):
     model.eval()
