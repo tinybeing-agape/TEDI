@@ -75,17 +75,17 @@ def collate_fn(batch):
     return user_ids, items, ratings
 
 def unique_pairs(map_data):
-    """Drop duplicate (user_id, item_id) rows, keeping the first occurrence."""
+    """Drop duplicate (user_id, item_id) rows, keeping the first occurrence,
+    and return them as a long tensor on the training device."""
     df_map = pd.DataFrame(np.asarray(map_data, dtype=np.int64), columns=["user_id", "item_id"])
-    return df_map.drop_duplicates(subset=["user_id", "item_id"], keep="first").values
+    unique = df_map.drop_duplicates(subset=["user_id", "item_id"], keep="first").values
+    return torch.tensor(unique, dtype=torch.long, device=device)
 
 def process_target_review(user_ids, item_ids, map_data, target_reviews):
         
         user_ids_b = user_ids.unsqueeze(1)
         item_ids_b = item_ids.unsqueeze(1)
         
-        map_data = torch.tensor(map_data, dtype=torch.long, device=device)
-
         user_match = (map_data[:,0] == user_ids_b)
         item_match = (map_data[:,1] == item_ids_b)
         
