@@ -404,6 +404,14 @@ def save_hidden_maps(model, dataloader, device):
     
     return map_hidden
 
+def copy_layer_weights(dst_seq, src_seq):
+    """Copy weights and biases layer by layer between two matching nn.Sequential blocks."""
+    for dst, src in zip(dst_seq, src_seq):
+        if hasattr(dst, 'weight') and hasattr(src, 'weight'):
+            dst.weight.data = src.weight.data.clone()
+        if hasattr(dst, 'bias') and hasattr(src, 'bias'):
+            dst.bias.data = src.bias.data.clone()
+
 def save_model(model, path):
     torch.save(model.state_dict(), path)
     
@@ -512,17 +520,9 @@ def main():
     
     model3 = TR_hidden(num_users, num_items, embedding_dim=args.dims, emb_hidden=args.emb_hidden, hidden_dim=args.hidden, hidden_embeds=hidden_embeds, reviews=[user_review,item_review], map_hidden=map_hidden).to(device)    
     
-    for layer_m4, layer_m3 in zip(model3.IFC, model1.IFC):
-        if hasattr(layer_m4, 'weight') and hasattr(layer_m3, 'weight'):
-            layer_m4.weight.data = layer_m3.weight.data.clone()
-        if hasattr(layer_m4, 'bias') and hasattr(layer_m3, 'bias'):
-            layer_m4.bias.data = layer_m3.bias.data.clone()
+    copy_layer_weights(model3.IFC, model1.IFC)
     
-    for layer_m4, layer_m3 in zip(model3.UFC, model1.UFC):
-        if hasattr(layer_m4, 'weight') and hasattr(layer_m3, 'weight'):
-            layer_m4.weight.data = layer_m3.weight.data.clone()
-        if hasattr(layer_m4, 'bias') and hasattr(layer_m3, 'bias'):
-            layer_m4.bias.data = layer_m3.bias.data.clone()
+    copy_layer_weights(model3.UFC, model1.UFC)
     
     optimizer3 = optim.Adam(model3.parameters(),lr=args.lr, weight_decay=1e-4)
     
@@ -568,23 +568,11 @@ def main():
     
     model4 = Predictor(num_users, num_items, embedding_dim=args.dims, emb_hidden=args.emb_hidden, hidden_dim=args.hidden, reviews=[user_review, item_review]).to(device)
     
-    for layer_m4, layer_m3 in zip(model4.IFC, model3.IFC):
-        if hasattr(layer_m4, 'weight') and hasattr(layer_m3, 'weight'):
-            layer_m4.weight.data = layer_m3.weight.data.clone()
-        if hasattr(layer_m4, 'bias') and hasattr(layer_m3, 'bias'):
-            layer_m4.bias.data = layer_m3.bias.data.clone()
+    copy_layer_weights(model4.IFC, model3.IFC)
     
-    for layer_m4, layer_m3 in zip(model4.UFC, model3.UFC):
-        if hasattr(layer_m4, 'weight') and hasattr(layer_m3, 'weight'):
-            layer_m4.weight.data = layer_m3.weight.data.clone()
-        if hasattr(layer_m4, 'bias') and hasattr(layer_m3, 'bias'):
-            layer_m4.bias.data = layer_m3.bias.data.clone() 
+    copy_layer_weights(model4.UFC, model3.UFC)
             
-    for layer_m4, layer_m3 in zip(model4.RG, model3.RG):
-        if hasattr(layer_m4, 'weight') and hasattr(layer_m3, 'weight'):
-            layer_m4.weight.data = layer_m3.weight.data.clone()
-        if hasattr(layer_m4, 'bias') and hasattr(layer_m3, 'bias'):
-            layer_m4.bias.data = layer_m3.bias.data.clone()
+    copy_layer_weights(model4.RG, model3.RG)
     
     for param in model4.RG.parameters():
         param.requires_grad = False
