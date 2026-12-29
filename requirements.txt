@@ -1,0 +1,6 @@
+# Install a PyTorch build that matches your CUDA version:
+# https://pytorch.org/get-started/locally/
+torch
+numpy
+pandas
+tqdm

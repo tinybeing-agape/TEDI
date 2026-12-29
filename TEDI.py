@@ -1,9 +1,9 @@
 import torch
 import torch.nn as nn
-import torch.nn.functional as F 
 import torch.optim as optim
 from torch.utils.data import Dataset, DataLoader 
 import numpy as np
+import pandas as pd
 from tqdm import tqdm 
 import argparse 
 import os 
@@ -11,10 +11,6 @@ import json
 import copy
 import time 
 
-
-torch.manual_seed(10)
-np.random.seed(10)
-device = torch.device('cuda:0')
 
 # Argparse 
 args = argparse.ArgumentParser(description='args')
@@ -27,7 +23,25 @@ args.add_argument('--hidden', default=320, type=int)
 args.add_argument('--early_stop', default=30, type=int)
 args.add_argument('--epochs', default=10000, type=int)
 args.add_argument('--alpha', default=0.57, type=float)
+args.add_argument('--train_path', default='', type=str, help='path to the training split (JSON)')
+args.add_argument('--val_path', default='', type=str, help='path to the validation split (JSON)')
+args.add_argument('--test_path', default='', type=str, help='path to the test split (JSON)')
+args.add_argument('--encoded_review', default='', type=str, help='path to the encoded target reviews (.npy)')
+args.add_argument('--user_review', default='', type=str, help='path to the user review representations (.npy)')
+args.add_argument('--item_review', default='', type=str, help='path to the item review representations (.npy)')
+args.add_argument('--map_pair', default='', type=str, help='path to the user-item pair mapping for target reviews (.npy)')
+args.add_argument('--device', default='cuda:0', type=str, help='torch device; falls back to CPU when CUDA is unavailable')
+args.add_argument('--seed', default=10, type=int, help='random seed for torch and numpy')
 args = args.parse_args() 
+
+torch.manual_seed(args.seed)
+torch.cuda.manual_seed_all(args.seed)
+np.random.seed(args.seed)
+
+if args.device.startswith('cuda') and not torch.cuda.is_available():
+    print(f'CUDA is not available, using CPU instead of {args.device}')
+    args.device = 'cpu'
+device = torch.device(args.device)
 
 
 class ReviewDataset(Dataset):
@@ -60,18 +74,18 @@ def collate_fn(batch):
     
     return user_ids, items, ratings
 
+def unique_pairs(map_data):
+    """Drop duplicate (user_id, item_id) rows, keeping the first occurrence,
+    and return them as a long tensor on the training device."""
+    df_map = pd.DataFrame(np.asarray(map_data, dtype=np.int64), columns=["user_id", "item_id"])
+    unique = df_map.drop_duplicates(subset=["user_id", "item_id"], keep="first").values
+    return torch.tensor(unique, dtype=torch.long, device=device)
+
 def process_target_review(user_ids, item_ids, map_data, target_reviews):
         
         user_ids_b = user_ids.unsqueeze(1)
         item_ids_b = item_ids.unsqueeze(1)
         
-        map_data = torch.tensor(map_data, dtype=torch.long, device=device)
-        
-        import pandas as pd
-        df_map = pd.DataFrame(map_data.cpu().numpy(), columns=["user_id", "item_id"])
-        df_map_unique = df_map.drop_duplicates(subset=["user_id", "item_id"], keep="first")
-        map_data = torch.tensor(df_map_unique.values, dtype=torch.long, device=device)
-
         user_match = (map_data[:,0] == user_ids_b)
         item_match = (map_data[:,1] == item_ids_b)
         
@@ -86,7 +100,7 @@ class TR_predictor(nn.Module):
         super(TR_predictor, self).__init__()
         
         self.encoded_review = reviews[0]
-        self.map_pair = maps[0]
+        self.map_pair = unique_pairs(maps[0])
 
         self.user_rep = nn.Embedding(num_users, 1024)
         self.item_rep = nn.Embedding(num_items, 1024)
@@ -139,15 +153,15 @@ class TR_predictor(nn.Module):
         
         f_rep = torch.cat((user_embs,item_embs), dim=1).to(device)
         
-        user_biases = self.user_bias(user_ids).squeeze()
-        item_biases = self.item_bias(item_ids).squeeze()
+        user_biases = self.user_bias(user_ids).squeeze(-1)
+        item_biases = self.item_bias(item_ids).squeeze(-1)
        
         target_review = process_target_review(user_ids, item_ids, self.map_pair, self.encoded_review)
         target_embeds = torch.tensor(target_review, dtype=torch.float32, device=device)
         
         embeds = torch.cat((f_rep,target_embeds), dim=1)
         
-        predict = self.predictor(embeds).squeeze()
+        predict = self.predictor(embeds).squeeze(-1)
         prediction = predict + user_biases + item_biases 
 
         if clip==1:
@@ -169,7 +183,7 @@ class TR_hidden(nn.Module):
         self.item_rep.weight.requires_grad = False
         
         self.h_hidden = hidden_embeds
-        self.map_hidden = map_hidden
+        self.map_hidden = unique_pairs(map_hidden)
         
         self.UFC = nn.Sequential(
             nn.Linear(1024, emb_hidden),
@@ -273,13 +287,13 @@ class Predictor(nn.Module):
         user_embs = self.UFC(user_rep)
         item_embs = self.IFC(item_rep)
     
-        user_biases = self.user_bias(user_ids).squeeze()
-        item_biases = self.item_bias(item_ids).squeeze()
+        user_biases = self.user_bias(user_ids).squeeze(-1)
+        item_biases = self.item_bias(item_ids).squeeze(-1)
         
         f_rep = torch.cat((user_embs,item_embs), dim=1).to(device)
         f_embeds = self.RG(f_rep)
         
-        predict = self.predictor(f_embeds).squeeze()
+        predict = self.predictor(f_embeds).squeeze(-1)
         prediction = predict + user_biases + item_biases 
         
         if clip==1:
@@ -335,11 +349,9 @@ def train2(model, dataloader, optimizer):
 
 def evaluate1(model, dataloader, device, criterion):
     model.eval()
-    predictions = []
-    actuals = []
     total_mae = 0
     total_mse = 0
-    total_rmse = 0
+    total_count = 0
     
     with torch.no_grad(): 
         for user_ids, item_ids, ratings in dataloader:
@@ -350,21 +362,23 @@ def evaluate1(model, dataloader, device, criterion):
             if outputs.ndimension() == 0:
                 outputs = outputs.unsqueeze(0)
                 
+            n = ratings.size(0)
             mae = (ratings - outputs).abs().mean()
             mse = criterion(outputs,ratings)
-            rmse = np.sqrt(mse.item())
-            total_mae += mae.item()
-            total_mse += mse.item()
-            total_rmse += rmse.item()
-            predictions.extend(outputs.cpu().numpy())
-            actuals.extend(ratings.cpu().numpy())
+            total_mae += mae.item() * n
+            total_mse += mse.item() * n
+            total_count += n
     
-    return total_mse / len(dataloader), total_rmse / len(dataloader), total_mae / len(dataloader)
+    # Weight each batch by its size so a smaller last batch is not over-counted.
+    # RMSE is the square root of the overall MSE, not the mean of per-batch RMSEs.
+    avg_mse = total_mse / total_count
+    return avg_mse, float(np.sqrt(avg_mse)), total_mae / total_count
 
 def evaluate2(model, dataloader):
     model.eval()
     total_trloss = 0
     total_cosloss = 0
+    total_count = 0
     
     with torch.no_grad(): 
         for user_ids, item_ids, ratings in dataloader:
@@ -375,10 +389,12 @@ def evaluate2(model, dataloader):
             if output_loss.ndimension() == 0:
                 output_loss = output_loss.unsqueeze(0)
 
-            total_trloss += output_loss.item()
-            total_cosloss += cos_loss.item()
+            n = ratings.size(0)
+            total_trloss += output_loss.item() * n
+            total_cosloss += cos_loss.item() * n
+            total_count += n
     
-    return total_trloss / len(dataloader), total_cosloss / len(dataloader)
+    return total_trloss / total_count, total_cosloss / total_count
 
 def save_hidden_maps(model, dataloader, device):
     model.eval()
@@ -394,6 +410,14 @@ def save_hidden_maps(model, dataloader, device):
     
     return map_hidden
 
+def copy_layer_weights(dst_seq, src_seq):
+    """Copy weights and biases layer by layer between two matching nn.Sequential blocks."""
+    for dst, src in zip(dst_seq, src_seq):
+        if hasattr(dst, 'weight') and hasattr(src, 'weight'):
+            dst.weight.data = src.weight.data.clone()
+        if hasattr(dst, 'bias') and hasattr(src, 'bias'):
+            dst.bias.data = src.bias.data.clone()
+
 def save_model(model, path):
     torch.save(model.state_dict(), path)
     
@@ -404,30 +428,35 @@ def load_model(model, path, device):
               
 def main():
 
-    train_path = ''
-    val_path = ''
-    test_path = ''
-    
-    train_data, val_data, test_data = load_data(train_path, val_path, test_path)
+    os.makedirs(f'./saved_model/{args.dataset}', exist_ok=True)
 
-    num_users = max([int(user_id) for user_id, _, _ in train_data.data]) + 1
-    num_items = max([asin for _,_, asin in train_data.data]) + 1
-    
+    train_data, val_data, test_data = load_data(args.train_path, args.val_path, args.test_path)
+
+    train_loader = DataLoader(train_data, batch_size=args.batch, shuffle=True, collate_fn=collate_fn)
+    val_loader = DataLoader(val_data, batch_size=args.batch, shuffle=False, collate_fn=collate_fn)
+    test_loader = DataLoader(test_data, batch_size=args.batch, shuffle=False, collate_fn=collate_fn)
+   
+    encoded_review = np.load(args.encoded_review, allow_pickle=True)
+    item_review = np.load(args.item_review, allow_pickle=True)
+    user_review = np.load(args.user_review, allow_pickle=True)
+    map_pair = np.load(args.map_pair, allow_pickle=True)
+
+    # Size the embedding tables from the review representations so that
+    # users/items that appear only in the validation or test split still fit.
+    num_users = user_review.shape[0]
+    num_items = item_review.shape[0]
+    all_samples = train_data.data + val_data.data + test_data.data
+    max_user = max(int(user_id) for user_id, _, _ in all_samples)
+    max_item = max(int(item_id) for _, _, item_id in all_samples)
+    if max_user >= num_users or max_item >= num_items:
+        raise ValueError(f'Split IDs exceed review tables: max user {max_user} (table {num_users}), '
+                         f'max item {max_item} (table {num_items})')
+
     print('Data Load Start.....\n')
     print('Datasets: ', args.dataset)
     print('Total user: ', num_users)
     print('Total item: ', num_items)
     print('\n')
-    
-    train_loader = DataLoader(train_data, batch_size=args.batch, shuffle=True, collate_fn=collate_fn)
-    val_loader = DataLoader(val_data, batch_size=args.batch, shuffle=False, collate_fn=collate_fn)
-    test_loader = DataLoader(test_data, batch_size=args.batch, shuffle=False, collate_fn=collate_fn)
-   
-    encoded_review = np.load('', allow_pickle=True)
-    item_review = np.load('', allow_pickle=True)
-    user_review = np.load('', allow_pickle=True)
-    map_pair = np.load('', allow_pickle=True)
-
     
     print('Data Load Finished! \n')
     
@@ -464,7 +493,7 @@ def main():
         if best > val_mse:
             print('best model changed!')
             best = val_mse
-            best_path1 = f'./saved_model/{args.dataset}/3step_step1_PFD_v2_lr{args.lr}_hidden{args.hidden}_{epoch}'
+            best_path1 = f'./saved_model/{args.dataset}/teacher_lr{args.lr}_hidden{args.hidden}_epoch{epoch}.pt'
             best_model1 = copy.deepcopy(model1.state_dict())
             updated = 0
         
@@ -497,17 +526,9 @@ def main():
     
     model3 = TR_hidden(num_users, num_items, embedding_dim=args.dims, emb_hidden=args.emb_hidden, hidden_dim=args.hidden, hidden_embeds=hidden_embeds, reviews=[user_review,item_review], map_hidden=map_hidden).to(device)    
     
-    for layer_m4, layer_m3 in zip(model3.IFC, model1.IFC):
-        if hasattr(layer_m4, 'weight') and hasattr(layer_m3, 'weight'):
-            layer_m4.weight.data = layer_m3.weight.data.clone()
-        if hasattr(layer_m4, 'bias') and hasattr(layer_m3, 'bias'):
-            layer_m4.bias.data = layer_m3.bias.data.clone()
+    copy_layer_weights(model3.IFC, model1.IFC)
     
-    for layer_m4, layer_m3 in zip(model3.UFC, model1.UFC):
-        if hasattr(layer_m4, 'weight') and hasattr(layer_m3, 'weight'):
-            layer_m4.weight.data = layer_m3.weight.data.clone()
-        if hasattr(layer_m4, 'bias') and hasattr(layer_m3, 'bias'):
-            layer_m4.bias.data = layer_m3.bias.data.clone()
+    copy_layer_weights(model3.UFC, model1.UFC)
     
     optimizer3 = optim.Adam(model3.parameters(),lr=args.lr, weight_decay=1e-4)
     
@@ -531,7 +552,7 @@ def main():
         if best > val_tr:
             print('best model changed!')
             best = val_tr
-            best_path3 = f'./saved_model/{args.dataset}/3step_step2_PFD_v2_lr{args.lr}_hidden{args.hidden}_{epoch}'
+            best_path3 = f'./saved_model/{args.dataset}/distill_lr{args.lr}_hidden{args.hidden}_epoch{epoch}.pt'
             best_model3 = copy.deepcopy(model3.state_dict())
             updated = 0
         
@@ -553,23 +574,11 @@ def main():
     
     model4 = Predictor(num_users, num_items, embedding_dim=args.dims, emb_hidden=args.emb_hidden, hidden_dim=args.hidden, reviews=[user_review, item_review]).to(device)
     
-    for layer_m4, layer_m3 in zip(model4.IFC, model3.IFC):
-        if hasattr(layer_m4, 'weight') and hasattr(layer_m3, 'weight'):
-            layer_m4.weight.data = layer_m3.weight.data.clone()
-        if hasattr(layer_m4, 'bias') and hasattr(layer_m3, 'bias'):
-            layer_m4.bias.data = layer_m3.bias.data.clone()
+    copy_layer_weights(model4.IFC, model3.IFC)
     
-    for layer_m4, layer_m3 in zip(model4.UFC, model3.UFC):
-        if hasattr(layer_m4, 'weight') and hasattr(layer_m3, 'weight'):
-            layer_m4.weight.data = layer_m3.weight.data.clone()
-        if hasattr(layer_m4, 'bias') and hasattr(layer_m3, 'bias'):
-            layer_m4.bias.data = layer_m3.bias.data.clone() 
+    copy_layer_weights(model4.UFC, model3.UFC)
             
-    for layer_m4, layer_m3 in zip(model4.RG, model3.RG):
-        if hasattr(layer_m4, 'weight') and hasattr(layer_m3, 'weight'):
-            layer_m4.weight.data = layer_m3.weight.data.clone()
-        if hasattr(layer_m4, 'bias') and hasattr(layer_m3, 'bias'):
-            layer_m4.bias.data = layer_m3.bias.data.clone()
+    copy_layer_weights(model4.RG, model3.RG)
     
     for param in model4.RG.parameters():
         param.requires_grad = False
@@ -603,13 +612,12 @@ def main():
         if best > val_mse:
             print('best model changed!')
             best = val_mse
-            best_path4 = f'./saved_model/{args.dataset}/3step_step3_PFD_v2_lr{args.lr}_hidden{args.hidden}_{epoch}'
+            best_path4 = f'./saved_model/{args.dataset}/student_lr{args.lr}_hidden{args.hidden}_epoch{epoch}.pt'
             best_model4 = copy.deepcopy(model4.state_dict())
             updated = 0
         
         updated += 1 
         if updated > early_stop_epochs and epoch > 0:
-            step3_end_time = time.time()
             print('Early Stopping Triggered! \n')
             break
 
