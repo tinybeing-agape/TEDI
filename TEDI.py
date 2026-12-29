@@ -351,6 +351,7 @@ def evaluate1(model, dataloader, device, criterion):
     model.eval()
     total_mae = 0
     total_mse = 0
+    total_count = 0
     
     with torch.no_grad(): 
         for user_ids, item_ids, ratings in dataloader:
@@ -361,19 +362,23 @@ def evaluate1(model, dataloader, device, criterion):
             if outputs.ndimension() == 0:
                 outputs = outputs.unsqueeze(0)
                 
+            n = ratings.size(0)
             mae = (ratings - outputs).abs().mean()
             mse = criterion(outputs,ratings)
-            total_mae += mae.item()
-            total_mse += mse.item()
+            total_mae += mae.item() * n
+            total_mse += mse.item() * n
+            total_count += n
     
-    # RMSE is the square root of the overall MSE, not the mean of per-batch RMSEs
-    avg_mse = total_mse / len(dataloader)
-    return avg_mse, float(np.sqrt(avg_mse)), total_mae / len(dataloader)
+    # Weight each batch by its size so a smaller last batch is not over-counted.
+    # RMSE is the square root of the overall MSE, not the mean of per-batch RMSEs.
+    avg_mse = total_mse / total_count
+    return avg_mse, float(np.sqrt(avg_mse)), total_mae / total_count
 
 def evaluate2(model, dataloader):
     model.eval()
     total_trloss = 0
     total_cosloss = 0
+    total_count = 0
     
     with torch.no_grad(): 
         for user_ids, item_ids, ratings in dataloader:
@@ -384,10 +389,12 @@ def evaluate2(model, dataloader):
             if output_loss.ndimension() == 0:
                 output_loss = output_loss.unsqueeze(0)
 
-            total_trloss += output_loss.item()
-            total_cosloss += cos_loss.item()
+            n = ratings.size(0)
+            total_trloss += output_loss.item() * n
+            total_cosloss += cos_loss.item() * n
+            total_count += n
     
-    return total_trloss / len(dataloader), total_cosloss / len(dataloader)
+    return total_trloss / total_count, total_cosloss / total_count
 
 def save_hidden_maps(model, dataloader, device):
     model.eval()
