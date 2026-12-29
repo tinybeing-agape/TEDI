@@ -11,9 +11,6 @@ import copy
 import time 
 
 
-torch.manual_seed(10)
-np.random.seed(10)
-
 # Argparse 
 args = argparse.ArgumentParser(description='args')
 args.add_argument('--dataset', default='DM', type=str)
@@ -33,7 +30,12 @@ args.add_argument('--user_review', default='', type=str, help='path to the user 
 args.add_argument('--item_review', default='', type=str, help='path to the item review representations (.npy)')
 args.add_argument('--map_pair', default='', type=str, help='path to the user-item pair mapping for target reviews (.npy)')
 args.add_argument('--device', default='cuda:0', type=str, help='torch device; falls back to CPU when CUDA is unavailable')
+args.add_argument('--seed', default=10, type=int, help='random seed for torch and numpy')
 args = args.parse_args() 
+
+torch.manual_seed(args.seed)
+torch.cuda.manual_seed_all(args.seed)
+np.random.seed(args.seed)
 
 if args.device.startswith('cuda') and not torch.cuda.is_available():
     print(f'CUDA is not available, using CPU instead of {args.device}')
