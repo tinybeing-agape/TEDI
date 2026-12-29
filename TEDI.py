@@ -418,15 +418,6 @@ def main():
 
     train_data, val_data, test_data = load_data(args.train_path, args.val_path, args.test_path)
 
-    num_users = max([int(user_id) for user_id, _, _ in train_data.data]) + 1
-    num_items = max([asin for _,_, asin in train_data.data]) + 1
-    
-    print('Data Load Start.....\n')
-    print('Datasets: ', args.dataset)
-    print('Total user: ', num_users)
-    print('Total item: ', num_items)
-    print('\n')
-    
     train_loader = DataLoader(train_data, batch_size=args.batch, shuffle=True, collate_fn=collate_fn)
     val_loader = DataLoader(val_data, batch_size=args.batch, shuffle=False, collate_fn=collate_fn)
     test_loader = DataLoader(test_data, batch_size=args.batch, shuffle=False, collate_fn=collate_fn)
@@ -436,6 +427,22 @@ def main():
     user_review = np.load(args.user_review, allow_pickle=True)
     map_pair = np.load(args.map_pair, allow_pickle=True)
 
+    # Size the embedding tables from the review representations so that
+    # users/items that appear only in the validation or test split still fit.
+    num_users = user_review.shape[0]
+    num_items = item_review.shape[0]
+    all_samples = train_data.data + val_data.data + test_data.data
+    max_user = max(int(user_id) for user_id, _, _ in all_samples)
+    max_item = max(int(item_id) for _, _, item_id in all_samples)
+    if max_user >= num_users or max_item >= num_items:
+        raise ValueError(f'Split IDs exceed review tables: max user {max_user} (table {num_users}), '
+                         f'max item {max_item} (table {num_items})')
+
+    print('Data Load Start.....\n')
+    print('Datasets: ', args.dataset)
+    print('Total user: ', num_users)
+    print('Total item: ', num_items)
+    print('\n')
     
     print('Data Load Finished! \n')
     
