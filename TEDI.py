@@ -29,6 +29,10 @@ args.add_argument('--alpha', default=0.57, type=float)
 args.add_argument('--train_path', default='', type=str, help='path to the training split (JSON)')
 args.add_argument('--val_path', default='', type=str, help='path to the validation split (JSON)')
 args.add_argument('--test_path', default='', type=str, help='path to the test split (JSON)')
+args.add_argument('--encoded_review', default='', type=str, help='path to the encoded target reviews (.npy)')
+args.add_argument('--user_review', default='', type=str, help='path to the user review representations (.npy)')
+args.add_argument('--item_review', default='', type=str, help='path to the item review representations (.npy)')
+args.add_argument('--map_pair', default='', type=str, help='path to the user-item pair mapping for target reviews (.npy)')
 args = args.parse_args() 
 
 
@@ -417,10 +421,10 @@ def main():
     val_loader = DataLoader(val_data, batch_size=args.batch, shuffle=False, collate_fn=collate_fn)
     test_loader = DataLoader(test_data, batch_size=args.batch, shuffle=False, collate_fn=collate_fn)
    
-    encoded_review = np.load('', allow_pickle=True)
-    item_review = np.load('', allow_pickle=True)
-    user_review = np.load('', allow_pickle=True)
-    map_pair = np.load('', allow_pickle=True)
+    encoded_review = np.load(args.encoded_review, allow_pickle=True)
+    item_review = np.load(args.item_review, allow_pickle=True)
+    user_review = np.load(args.user_review, allow_pickle=True)
+    map_pair = np.load(args.map_pair, allow_pickle=True)
 
     
     print('Data Load Finished! \n')
