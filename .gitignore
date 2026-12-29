@@ -1,0 +1,9 @@
+# Model checkpoints written during training
+saved_model/
+
+# Extracted dataset (keep Data.zip in the repository)
+Data/
+
+# Python caches
+__pycache__/
+*.py[cod]
