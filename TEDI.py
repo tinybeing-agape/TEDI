@@ -3,6 +3,7 @@ import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import Dataset, DataLoader 
 import numpy as np
+import pandas as pd
 from tqdm import tqdm 
 import argparse 
 import os 
@@ -80,7 +81,6 @@ def process_target_review(user_ids, item_ids, map_data, target_reviews):
         
         map_data = torch.tensor(map_data, dtype=torch.long, device=device)
         
-        import pandas as pd
         df_map = pd.DataFrame(map_data.cpu().numpy(), columns=["user_id", "item_id"])
         df_map_unique = df_map.drop_duplicates(subset=["user_id", "item_id"], keep="first")
         map_data = torch.tensor(df_map_unique.values, dtype=torch.long, device=device)
