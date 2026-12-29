@@ -13,7 +13,6 @@ import time
 
 torch.manual_seed(10)
 np.random.seed(10)
-device = torch.device('cuda:0')
 
 # Argparse 
 args = argparse.ArgumentParser(description='args')
@@ -33,7 +32,13 @@ args.add_argument('--encoded_review', default='', type=str, help='path to the en
 args.add_argument('--user_review', default='', type=str, help='path to the user review representations (.npy)')
 args.add_argument('--item_review', default='', type=str, help='path to the item review representations (.npy)')
 args.add_argument('--map_pair', default='', type=str, help='path to the user-item pair mapping for target reviews (.npy)')
+args.add_argument('--device', default='cuda:0', type=str, help='torch device; falls back to CPU when CUDA is unavailable')
 args = args.parse_args() 
+
+if args.device.startswith('cuda') and not torch.cuda.is_available():
+    print(f'CUDA is not available, using CPU instead of {args.device}')
+    args.device = 'cpu'
+device = torch.device(args.device)
 
 
 class ReviewDataset(Dataset):
